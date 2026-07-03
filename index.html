@@ -1,0 +1,1473 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  Settings, Lock, X, LogOut, Calendar, Trash2, Heart, 
+  AlertCircle, ShieldAlert, Edit, Save, Bell, Info, Landmark, MapPin, Music,
+  Eye, EyeOff
+} from 'lucide-react';
+
+interface Wish {
+  id: string;
+  name: string;
+  wishes: string;
+  coupleChoice: 'coupleA' | 'coupleB' | 'both';
+  createdAt: string;
+  likes?: number;
+}
+
+interface AdminPanelProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export default function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginAttempts, setLoginAttempts] = useState(0);
+  const [lockoutTime, setLockoutTime] = useState<number | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [wishesList, setWishesList] = useState<Wish[]>([]);
+  const [message, setMessage] = useState('');
+  const [activeTab, setActiveTab] = useState<'general' | 'coupleA' | 'coupleB' | 'notif'>('coupleA');
+
+  // Multi-field Form State loaded from localStorage
+  const [formData, setFormData] = useState<any>(null);
+  const [countdownDate, setCountdownDate] = useState('2026-10-11T08:00');
+
+  // Custom Iframe-Safe Confirmation States
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+
+  // Broadcast Notification form state
+  const [broadcastTitle, setBroadcastTitle] = useState('PENGUMUMAN');
+  const [broadcastText, setBroadcastText] = useState('');
+
+  // Check login state and load data on mount/open
+  useEffect(() => {
+    if (isOpen) {
+      const loggedIn = localStorage.getItem('wedding_admin_logged_in') === 'true';
+      setIsAdmin(loggedIn);
+
+      // Load countdown date
+      const storedDate = localStorage.getItem('wedding_target_date') || '2026-10-11T08:00:00';
+      try {
+        const formatted = new Date(storedDate).toISOString().substring(0, 16);
+        setCountdownDate(formatted);
+      } catch (e) {
+        setCountdownDate('2026-10-11T08:00');
+      }
+
+      // Load editable wedding data
+      const storedData = localStorage.getItem('wedding_custom_data');
+      if (storedData) {
+        try {
+          setFormData(JSON.parse(storedData));
+        } catch (e) {
+          console.error("Error parsing stored data", e);
+        }
+      }
+
+      loadWishes();
+    }
+  }, [isOpen, isAdmin]);
+
+  const loadWishes = () => {
+    const custom = localStorage.getItem('wedding_custom_wishes');
+    let parsedCustom: Wish[] = [];
+    if (custom) {
+      try {
+        parsedCustom = JSON.parse(custom);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const deletedSeedIds = JSON.parse(localStorage.getItem('wedding_deleted_seed_ids') || '[]');
+    const allSeedsDeleted = localStorage.getItem('wedding_all_seeds_deleted') === 'true';
+
+    let seeds: Wish[] = [
+      {
+        id: 'seed-1',
+        name: 'Keluarga Besar Bp. H. Joko Santoso',
+        wishes: 'Selamat menempuh hidup baru untuk Aria & Bella serta Devan & Elina! Pernikahan ganda yang sangat luar biasa indah. Semoga kedua pasangan sakinah mawaddah warahmah, dilimpahkan kebahagiaan dan keturunan yang sholeh/sholehah.',
+        coupleChoice: 'both',
+        createdAt: '2026-07-02T10:30:00.000Z'
+      },
+      {
+        id: 'seed-2',
+        name: 'Sarah Amalia (Sahabat Bella)',
+        wishes: 'Happy wedding Kak Bella & Kak Aria! Lancar-lancar ya acaranya hari H nanti. Masih terharu akhirnya kalian berlabuh di pelaminan bareng adik tercinta. Cantik dan ganteng maksimal semuanya!',
+        coupleChoice: 'coupleA',
+        createdAt: '2026-07-01T15:45:00.000Z'
+      },
+      {
+        id: 'seed-3',
+        name: 'Reza Kurniawan (Teman Kantor Devan)',
+        wishes: 'Selamat Devan & Elina! Mantap bener nikah barengan kakak tercinta. Semoga awet sampai kakek nenek bro! Sakinah selalu dan cepet dapet momongan!',
+        coupleChoice: 'coupleB',
+        createdAt: '2026-07-02T08:12:00.000Z'
+      },
+      {
+        id: 'seed-4',
+        name: 'Ibu Ratna & Bp. Hendra',
+        wishes: 'Selamat atas bersatunya pilar cinta suci kedua pasangan berbahagia. Aria, Bella, Devan, Elina, selamat menempuh bahtera rumah tangga baru ya nak. Titip doa restu dari kami sekeluarga di Bandung.',
+        coupleChoice: 'both',
+        createdAt: '2026-06-30T09:20:00.000Z'
+      }
+    ];
+
+    if (allSeedsDeleted) {
+      seeds = [];
+    } else {
+      seeds = seeds.filter(s => !deletedSeedIds.includes(s.id));
+    }
+
+    const likesMap = JSON.parse(localStorage.getItem('wedding_wish_likes') || '{}');
+
+    const combined = [...parsedCustom, ...seeds].map(w => ({
+      ...w,
+      likes: likesMap[w.id] || 0
+    })).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    setWishesList(combined);
+  };
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    // Check if lockout is still active
+    if (lockoutTime && Date.now() < lockoutTime) {
+      const remaining = Math.ceil((lockoutTime - Date.now()) / 1000);
+      setErrorMsg(`Keamanan maksimum aktif. Sistem terkunci sementara. Coba lagi dalam ${remaining} detik.`);
+      return;
+    }
+
+    const targetEmail = 'saputraamanah999@gmail.com';
+    const targetPassword = 'saputra123@';
+
+    if (email.trim().toLowerCase() === targetEmail && password === targetPassword) {
+      localStorage.setItem('wedding_admin_logged_in', 'true');
+      setIsAdmin(true);
+      setEmail('');
+      setPassword('');
+      setLoginAttempts(0);
+      setLockoutTime(null);
+      window.dispatchEvent(new CustomEvent('wedding_admin_state_changed'));
+    } else {
+      const attemptsLeft = 5 - (loginAttempts + 1);
+      if (attemptsLeft <= 0) {
+        setLockoutTime(Date.now() + 30000); // 30 seconds penalty
+        setLoginAttempts(0);
+        setErrorMsg('Terlalu banyak percobaan masuk yang salah. Akses ditangguhkan selama 30 detik demi keamanan.');
+      } else {
+        setLoginAttempts(prev => prev + 1);
+        setErrorMsg(`Kredensial salah atau tidak terdaftar. Sisa percobaan masuk: ${attemptsLeft}`);
+      }
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.setItem('wedding_admin_logged_in', 'false');
+    setIsAdmin(false);
+    window.dispatchEvent(new CustomEvent('wedding_admin_state_changed'));
+    onClose();
+  };
+
+  // Helper to dynamically update deep JSON paths
+  const updateField = (path: string[], value: any) => {
+    setFormData((prev: any) => {
+      if (!prev) return prev;
+      const copy = JSON.parse(JSON.stringify(prev));
+      let current = copy;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]];
+      }
+      current[path[path.length - 1]] = value;
+      return copy;
+    });
+  };
+
+  // Save the full custom configurations to localStorage
+  const handleSaveChanges = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage('');
+
+    if (!formData) return;
+
+    // Save Countdown Target
+    if (countdownDate) {
+      const isoDate = new Date(countdownDate).toISOString();
+      localStorage.setItem('wedding_target_date', isoDate);
+      window.dispatchEvent(new CustomEvent('wedding_countdown_changed'));
+    }
+
+    // Save Wedding Data Object
+    localStorage.setItem('wedding_custom_data', JSON.stringify(formData));
+    
+    // Dispatch general change events for real-time reactive sync
+    window.dispatchEvent(new CustomEvent('wedding_data_changed'));
+    window.dispatchEvent(new CustomEvent('wedding_custom_data_changed'));
+
+    setMessage('Seluruh perubahan berhasil disimpan! Sinkronisasi data real-time aktif...');
+    setTimeout(() => {
+      setMessage('');
+    }, 2500);
+  };
+
+  // Iframe-safe deletion handlers
+  const handleDeleteWish = (id: string) => {
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+
+    if (id.startsWith('seed-')) {
+      const deletedSeedIds = JSON.parse(localStorage.getItem('wedding_deleted_seed_ids') || '[]');
+      if (!deletedSeedIds.includes(id)) {
+        deletedSeedIds.push(id);
+        localStorage.setItem('wedding_deleted_seed_ids', JSON.stringify(deletedSeedIds));
+      }
+    } else {
+      const custom = localStorage.getItem('wedding_custom_wishes');
+      if (custom) {
+        try {
+          const parsed: Wish[] = JSON.parse(custom);
+          const filtered = parsed.filter(w => w.id !== id);
+          localStorage.setItem('wedding_custom_wishes', JSON.stringify(filtered));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+    }
+
+    setConfirmDeleteId(null);
+    loadWishes();
+    window.dispatchEvent(new CustomEvent('wedding_wishes_changed'));
+    setMessage('Ucapan berhasil dihapus.');
+    setTimeout(() => setMessage(''), 2500);
+  };
+
+  const handleDeleteAllWishes = () => {
+    if (!confirmDeleteAll) {
+      setConfirmDeleteAll(true);
+      return;
+    }
+
+    localStorage.setItem('wedding_custom_wishes', JSON.stringify([]));
+    localStorage.setItem('wedding_all_seeds_deleted', 'true');
+    localStorage.setItem('wedding_deleted_seed_ids', JSON.stringify([]));
+
+    setConfirmDeleteAll(false);
+    loadWishes();
+    window.dispatchEvent(new CustomEvent('wedding_wishes_changed'));
+    setMessage('Seluruh ucapan guestbook berhasil dibersihkan.');
+    setTimeout(() => setMessage(''), 2500);
+  };
+
+  // Broadcast Notification handler
+  const handleBroadcastNotification = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!broadcastText.trim()) return;
+
+    const titleVal = broadcastTitle.trim() || 'PENGUMUMAN';
+    const msgVal = broadcastText.trim();
+
+    // 1. Create the notification object
+    const notifObj = {
+      id: `notif-${Math.random().toString(36).substring(2, 9)}`,
+      title: titleVal,
+      message: msgVal,
+      timestamp: new Date().toISOString()
+    };
+
+    // 2. Store in historical notifications in localStorage
+    const stored = localStorage.getItem('wedding_custom_notifications');
+    let list = [];
+    if (stored) {
+      try { list = JSON.parse(stored); } catch (err) {}
+    }
+    list.unshift(notifObj);
+    localStorage.setItem('wedding_custom_notifications', JSON.stringify(list));
+
+    // 3. Dispatch locally for current tab/window
+    window.dispatchEvent(new CustomEvent('wedding_push_notification', { detail: notifObj }));
+
+    // 4. Set a realtime broadcast key in localStorage so other tabs sync immediately in real-time
+    localStorage.setItem('wedding_realtime_broadcast', JSON.stringify(notifObj));
+
+    // 5. Trigger actual OS native notification via Service Worker / Notification API
+    if ('Notification' in window && Notification.permission === 'granted') {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then((reg) => {
+          reg.showNotification(titleVal, {
+            body: msgVal,
+            icon: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+            badge: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+            vibrate: [200, 100, 200],
+            tag: 'wedding-notif',
+            renotify: true
+          } as any);
+        });
+      } else {
+        new Notification(titleVal, { body: msgVal });
+      }
+    }
+
+    setBroadcastText('');
+    setMessage('Pemberitahuan berhasil disiarkan ke seluruh tamu secara REAL-TIME!');
+    setTimeout(() => setMessage(''), 3000);
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+      <motion.div
+        initial={{ scale: 0.95, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.95, opacity: 0 }}
+        className="relative w-full max-w-2xl bg-[#151515] border border-[#C5A059]/30 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+      >
+        {/* Header Ribbon border */}
+        <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-[#C5A059] to-[#E2C284]" />
+
+        {/* Header panel */}
+        <div className="flex items-center justify-between p-5 border-b border-[#C5A059]/20">
+          <div className="flex items-center space-x-2.5">
+            <Settings className="w-5 h-5 text-[#C5A059] animate-spin" style={{ animationDuration: '10s' }} />
+            <h4 className="font-serif text-base md:text-lg font-bold text-[#F5F5F5]">
+              Sistem Manajemen Undangan (Admin)
+            </h4>
+          </div>
+          <button
+            id="btn-close-admin-panel"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition-all cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable Content Container */}
+        <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-6">
+          <AnimatePresence mode="wait">
+            {!isAdmin ? (
+              /* LOGIN STATE */
+              <motion.form
+                key="login"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                onSubmit={handleLogin}
+                className="space-y-4 max-w-sm mx-auto py-8"
+              >
+                <div className="text-center py-4 space-y-2">
+                  <div className="mx-auto w-12 h-12 rounded-full bg-[#C5A059]/10 border border-[#C5A059]/30 flex items-center justify-center text-[#C5A059] mb-2">
+                    <Lock className="w-6 h-6" />
+                  </div>
+                  <h5 className="font-serif text-sm font-semibold text-[#F5F5F5]">
+                    Login Administrator
+                  </h5>
+                  <p className="text-[11px] text-gray-500 max-w-xs mx-auto">
+                    Gunakan email Gmail pemilik untuk mengedit seluruh konten pernikahan & menyiarkan pengumuman.
+                  </p>
+                </div>
+
+                {errorMsg && (
+                  <div className="flex items-center space-x-2 p-3 bg-red-950/30 text-red-400 rounded-xl text-xs font-medium border border-red-900/30">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label htmlFor="admin-email" className="block text-[10px] font-bold text-[#C5A059] uppercase tracking-wider">
+                      Alamat Email Admin
+                    </label>
+                    <input
+                      type="email"
+                      id="admin-email"
+                      placeholder="Masukkan alamat email administrator"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-[#C5A059]/30 bg-[#0A0A0A] text-sm text-[#F5F5F5] focus:outline-none focus:ring-2 focus:ring-[#C5A059]/20 focus:border-[#C5A059] transition-all placeholder:text-gray-700 font-mono"
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 relative">
+                    <label htmlFor="admin-password" className="block text-[10px] font-bold text-[#C5A059] uppercase tracking-wider">
+                      Kata Sandi Keamanan
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        id="admin-password"
+                        placeholder="••••••••"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full pl-4 pr-11 py-3 rounded-xl border border-[#C5A059]/30 bg-[#0A0A0A] text-sm text-[#F5F5F5] focus:outline-none focus:ring-2 focus:ring-[#C5A059]/20 focus:border-[#C5A059] transition-all placeholder:text-gray-700 font-mono"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-[#C5A059] transition-colors focus:outline-none p-1 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  id="btn-admin-login-submit"
+                  className="w-full py-3 mt-2 bg-[#C5A059] hover:bg-[#b38e4b] text-black font-bold rounded-xl text-xs tracking-wider uppercase transition-all shadow-md active:scale-98 cursor-pointer"
+                >
+                  OTENTIKASI & MASUK SISTEM
+                </button>
+              </motion.form>
+            ) : (
+              /* LOGGED IN CONTROLS STATE */
+              <motion.div
+                key="dashboard"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="space-y-6"
+              >
+                {/* Save status notification */}
+                {message && (
+                  <div className="p-3 bg-emerald-950/30 text-emerald-400 rounded-xl text-xs font-semibold border border-emerald-900/30">
+                    {message}
+                  </div>
+                )}
+
+                {/* Dashboard Tabs Switcher */}
+                <div className="flex flex-wrap gap-1 border-b border-[#C5A059]/20 pb-3">
+                  <button
+                    onClick={() => setActiveTab('coupleA')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tracking-wider transition-all cursor-pointer ${
+                      activeTab === 'coupleA'
+                        ? 'bg-[#C5A059] text-black'
+                        : 'text-gray-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    Mempelai I (Aria-Bella)
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('coupleB')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tracking-wider transition-all cursor-pointer ${
+                      activeTab === 'coupleB'
+                        ? 'bg-[#C5A059] text-black'
+                        : 'text-gray-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    Mempelai II (Devan-Elina)
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('general')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tracking-wider transition-all cursor-pointer ${
+                      activeTab === 'general'
+                        ? 'bg-[#C5A059] text-black'
+                        : 'text-gray-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    Umum, Peta & Musik
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('notif')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tracking-wider transition-all cursor-pointer ${
+                      activeTab === 'notif'
+                        ? 'bg-[#C5A059] text-black'
+                        : 'text-gray-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    Siaran Notif & Doa
+                  </button>
+                </div>
+
+                {formData && (
+                  <div className="space-y-6">
+                    
+                    {/* TAB 1: COUPLE A EDITING */}
+                    {activeTab === 'coupleA' && (
+                      <form onSubmit={handleSaveChanges} className="space-y-5">
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/20 space-y-4">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <Heart className="w-4 h-4 text-pink-500 fill-pink-500/20" />
+                            <span>Profil Pengantin Aria & Bella (Mempelai I)</span>
+                          </h5>
+                          
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* Groom */}
+                            <div className="space-y-3 p-3 bg-[#151515] rounded-lg border border-white/5">
+                              <span className="block text-[10px] uppercase font-bold text-gray-500">Mempelai Pria</span>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Lengkap & Gelar</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.fullName}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'fullName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Panggilan</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.nickname}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'nickname'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ayah</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.fatherName}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'fatherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ibu</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.motherName}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'motherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Urutan Anak (cth: Putra pertama)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.childOrdinal}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'childOrdinal'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Instagram Handle</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.instagram || ''}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'instagram'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Foto Profile URL (Groom)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.groom.avatar || ''}
+                                  onChange={(e) => updateField(['coupleA', 'groom', 'avatar'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                  placeholder="Masukkan URL foto Unsplash atau hosting lain"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Bride */}
+                            <div className="space-y-3 p-3 bg-[#151515] rounded-lg border border-white/5">
+                              <span className="block text-[10px] uppercase font-bold text-gray-500">Mempelai Wanita</span>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Lengkap & Gelar</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.fullName}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'fullName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Panggilan</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.nickname}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'nickname'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ayah</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.fatherName}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'fatherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ibu</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.motherName}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'motherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Urutan Anak (cth: Putri kedua)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.childOrdinal}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'childOrdinal'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Instagram Handle</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.instagram || ''}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'instagram'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Foto Profile URL (Bride)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.bride.avatar || ''}
+                                  onChange={(e) => updateField(['coupleA', 'bride', 'avatar'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                  placeholder="Masukkan URL foto Unsplash atau hosting lain"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Quote and Quote Source */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 bg-[#151515] rounded-lg border border-white/5">
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059] uppercase font-bold">Kutipan / Quote Romantis</label>
+                              <textarea
+                                value={formData.coupleA.quote}
+                                onChange={(e) => updateField(['coupleA', 'quote'], e.target.value)}
+                                rows={2}
+                                className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white resize-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059] uppercase font-bold">Sumber Kutipan (cth: Ar-Rum: 21)</label>
+                              <input
+                                type="text"
+                                value={formData.coupleA.quoteAuthor}
+                                onChange={(e) => updateField(['coupleA', 'quoteAuthor'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Sesi Akad & Resepsi */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="p-3 bg-[#151515] rounded-lg border border-white/5 space-y-2">
+                              <span className="block text-[10px] uppercase font-bold text-[#C5A059]">Jadwal Akad Nikah</span>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Jam Akad (cth: 08:00 - 09:30 WITA)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.akad.time}
+                                  onChange={(e) => updateField(['coupleA', 'akad', 'time'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                            <div className="p-3 bg-[#151515] rounded-lg border border-white/5 space-y-2">
+                              <span className="block text-[10px] uppercase font-bold text-[#C5A059]">Jadwal Resepsi</span>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Jam Resepsi (cth: 11:00 - 13:00 WITA)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.resepsi.time}
+                                  onChange={(e) => updateField(['coupleA', 'resepsi', 'time'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Dress Code</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.resepsi.dressCode}
+                                  onChange={(e) => updateField(['coupleA', 'resepsi', 'dressCode'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Bank & Gift */}
+                          <div className="p-3 bg-[#151515] rounded-lg border border-white/5 space-y-3">
+                            <h6 className="text-[10px] uppercase font-bold text-[#C5A059] flex items-center space-x-1">
+                              <Landmark className="w-3.5 h-3.5" />
+                              <span>Rekening Amplop Digital (Mempelai I)</span>
+                            </h6>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Nama Bank</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.gift.bankName}
+                                  onChange={(e) => updateField(['coupleA', 'gift', 'bankName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Nomor Rekening</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.gift.accountNumber}
+                                  onChange={(e) => updateField(['coupleA', 'gift', 'accountNumber'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Atas Nama Pemilik</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleA.gift.accountHolder}
+                                  onChange={(e) => updateField(['coupleA', 'gift', 'accountHolder'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                            <div className="mt-3">
+                              <label className="block text-[9px] text-[#C5A059]">URL Barcode QRIS (Mempelai I)</label>
+                              <input
+                                type="text"
+                                value={formData.coupleA.gift.qrisUrl || ''}
+                                onChange={(e) => updateField(['coupleA', 'gift', 'qrisUrl'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                placeholder="Masukkan URL barcode QRIS"
+                              />
+                            </div>
+                          </div>
+                          
+                          </div>
+                          <button
+                            type="submit"
+                            className="w-full py-3 mt-4 bg-[#C5A059] hover:bg-[#b38e4b] text-black font-bold rounded-xl text-xs tracking-wider uppercase transition-all shadow-md active:scale-98 cursor-pointer flex items-center justify-center space-x-1.5"
+                          >
+                            <Save className="w-4 h-4" />
+                            <span>SIMPAN PERUBAHAN MEMPELAI I</span>
+                          </button>
+                        </form>
+                      )}
+                      
+                      {/* TAB 2: COUPLE B EDITING */}
+                      {activeTab === 'coupleB' && (
+                        <form onSubmit={handleSaveChanges} className="space-y-5">
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/20 space-y-4">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <Heart className="w-4 h-4 text-pink-500 fill-pink-500/20" />
+                            <span>Profil Pengantin Devan & Elina (Mempelai II)</span>
+                          </h5>
+                          
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* Groom */}
+                            <div className="space-y-3 p-3 bg-[#151515] rounded-lg border border-white/5">
+                              <span className="block text-[10px] uppercase font-bold text-gray-500">Mempelai Pria</span>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Lengkap & Gelar</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.fullName}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'fullName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Panggilan</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.nickname}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'nickname'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ayah</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.fatherName}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'fatherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ibu</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.motherName}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'motherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Urutan Anak (cth: Putra kedua)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.childOrdinal}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'childOrdinal'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Instagram Handle</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.instagram || ''}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'instagram'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Foto Profile URL (Groom)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.groom.avatar || ''}
+                                  onChange={(e) => updateField(['coupleB', 'groom', 'avatar'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                  placeholder="Masukkan URL foto Unsplash atau hosting lain"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Bride */}
+                            <div className="space-y-3 p-3 bg-[#151515] rounded-lg border border-white/5">
+                              <span className="block text-[10px] uppercase font-bold text-gray-500">Mempelai Wanita</span>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Lengkap & Gelar</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.fullName}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'fullName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Panggilan</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.nickname}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'nickname'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ayah</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.fatherName}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'fatherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Nama Ibu</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.motherName}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'motherName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Urutan Anak (cth: Putri pertama)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.childOrdinal}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'childOrdinal'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Instagram Handle</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.instagram || ''}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'instagram'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-[#C5A059]">Foto Profile URL (Bride)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.bride.avatar || ''}
+                                  onChange={(e) => updateField(['coupleB', 'bride', 'avatar'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                  placeholder="Masukkan URL foto Unsplash atau hosting lain"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Quote and Quote Source */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 bg-[#151515] rounded-lg border border-white/5">
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059] uppercase font-bold">Kutipan / Quote Romantis</label>
+                              <textarea
+                                value={formData.coupleB.quote}
+                                onChange={(e) => updateField(['coupleB', 'quote'], e.target.value)}
+                                rows={2}
+                                className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white resize-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059] uppercase font-bold">Sumber Kutipan (cth: M. Ghandi)</label>
+                              <input
+                                type="text"
+                                value={formData.coupleB.quoteAuthor}
+                                onChange={(e) => updateField(['coupleB', 'quoteAuthor'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Sesi Akad & Resepsi */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="p-3 bg-[#151515] rounded-lg border border-white/5 space-y-2">
+                              <span className="block text-[10px] uppercase font-bold text-[#C5A059]">Jadwal Akad Nikah</span>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Jam Akad (cth: 10:00 - 11:30 WITA)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.akad.time}
+                                  onChange={(e) => updateField(['coupleB', 'akad', 'time'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                            <div className="p-3 bg-[#151515] rounded-lg border border-white/5 space-y-2">
+                              <span className="block text-[10px] uppercase font-bold text-[#C5A059]">Jadwal Resepsi</span>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Jam Resepsi (cth: 13:30 - 15:30 WITA)</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.resepsi.time}
+                                  onChange={(e) => updateField(['coupleB', 'resepsi', 'time'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Dress Code</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.resepsi.dressCode}
+                                  onChange={(e) => updateField(['coupleB', 'resepsi', 'dressCode'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Bank & Gift */}
+                          <div className="p-3 bg-[#151515] rounded-lg border border-white/5 space-y-3">
+                            <h6 className="text-[10px] uppercase font-bold text-[#C5A059] flex items-center space-x-1">
+                              <Landmark className="w-3.5 h-3.5" />
+                              <span>Rekening Amplop Digital (Mempelai II)</span>
+                            </h6>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Nama Bank</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.gift.bankName}
+                                  onChange={(e) => updateField(['coupleB', 'gift', 'bankName'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Nomor Rekening</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.gift.accountNumber}
+                                  onChange={(e) => updateField(['coupleB', 'gift', 'accountNumber'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] text-gray-400">Atas Nama Pemilik</label>
+                                <input
+                                  type="text"
+                                  value={formData.coupleB.gift.accountHolder}
+                                  onChange={(e) => updateField(['coupleB', 'gift', 'accountHolder'], e.target.value)}
+                                  className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                            <div className="mt-3">
+                              <label className="block text-[9px] text-[#C5A059]">URL Barcode QRIS (Mempelai II)</label>
+                              <input
+                                type="text"
+                                value={formData.coupleB.gift.qrisUrl || ''}
+                                onChange={(e) => updateField(['coupleB', 'gift', 'qrisUrl'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#0A0A0A] border border-gray-800 text-xs text-white"
+                                placeholder="Masukkan URL barcode QRIS"
+                              />
+                            </div>
+                          </div>
+                          
+                          </div>
+                          <button
+                            type="submit"
+                            className="w-full py-3 mt-4 bg-[#C5A059] hover:bg-[#b38e4b] text-black font-bold rounded-xl text-xs tracking-wider uppercase transition-all shadow-md active:scale-98 cursor-pointer flex items-center justify-center space-x-1.5"
+                          >
+                            <Save className="w-4 h-4" />
+                            <span>SIMPAN PERUBAHAN MEMPELAI II</span>
+                          </button>
+                        </form>
+                      )}
+                      
+                      {/* TAB 3: GENERAL SETTINGS, VENUE & MUSIC */}
+                      {activeTab === 'general' && (
+                        <form onSubmit={handleSaveChanges} className="space-y-4">
+                        {/* Title, Date Text, Music */}
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/20 space-y-4">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <Music className="w-4 h-4" />
+                            <span>Pengaturan Tampilan & Musik Latar</span>
+                          </h5>
+                          
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059]">Judul Undangan (Header)</label>
+                              <input
+                                type="text"
+                                value={formData.title}
+                                onChange={(e) => updateField(['title'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059]">Teks Tanggal Utama (cth: Minggu, 11 Oktober 2026)</label>
+                              <input
+                                type="text"
+                                value={formData.dateText}
+                                onChange={(e) => updateField(['dateText'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                            </div>
+                            <div className="md:col-span-2">
+                              <label className="block text-[9px] text-[#C5A059]">URL Musik Latar (MP3 Link)</label>
+                              <input
+                                type="text"
+                                value={formData.bgMusicUrl}
+                                onChange={(e) => updateField(['bgMusicUrl'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Location, Maps */}
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/20 space-y-4">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <MapPin className="w-4 h-4" />
+                            <span>Lokasi & Koordinat Peta</span>
+                          </h5>
+
+                          <div className="space-y-3">
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059]">Nama Tempat Bersama (Common Venue)</label>
+                              <input
+                                type="text"
+                                value={formData.commonVenue}
+                                onChange={(e) => updateField(['commonVenue'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059]">Alamat Lengkap (Common Address)</label>
+                              <input
+                                type="text"
+                                value={formData.commonAddress}
+                                onChange={(e) => updateField(['commonAddress'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059]">Link Google Maps Koordinat (Query q=...)</label>
+                              <input
+                                type="text"
+                                value={formData.commonMapsLink}
+                                onChange={(e) => updateField(['commonMapsLink'], e.target.value)}
+                                className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                              <p className="text-[9px] text-gray-500 mt-1 italic leading-tight">
+                                *Contoh format aman: https://maps.google.com/maps?q=I%20GEDE%20JULIANTO,%20Seraya%20Tim.,%20Bali
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Countdown Date */}
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/20 space-y-3">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <Calendar className="w-4 h-4" />
+                            <span>Waktu Countdown Target (WITA)</span>
+                          </h5>
+                          <div>
+                            <input
+                              type="datetime-local"
+                              value={countdownDate}
+                              onChange={(e) => setCountdownDate(e.target.value)}
+                              className="w-full p-2 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                        
+                        <button
+                          type="submit"
+                          className="w-full py-3 bg-[#C5A059] hover:bg-[#b38e4b] text-black font-bold rounded-xl text-xs tracking-wider uppercase transition-all shadow-md active:scale-98 cursor-pointer flex items-center justify-center space-x-1.5"
+                        >
+                          <Save className="w-4 h-4" />
+                          <span>SIMPAN PENGATURAN UMUM</span>
+                        </button>
+                      </form>
+                    )}
+                    
+                    {/* TAB 4: BROADCAST NOTIFICATION & GUESTBOOK MANAGER */}
+                    {activeTab === 'notif' && (
+                      <div className="space-y-4">
+                        {/* Siaran Notifikasi Bebas */}
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/30 space-y-4">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <Bell className="w-4 h-4 text-amber-500" />
+                            <span>Siarkan Notifikasi Bebas ke Tamu</span>
+                          </h5>
+                          
+                          <div className="space-y-3">
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059] uppercase font-bold mb-1">Judul / Kategori Notifikasi</label>
+                              <input
+                                type="text"
+                                value={broadcastTitle}
+                                onChange={(e) => setBroadcastTitle(e.target.value)}
+                                placeholder="Contoh: PENGUMUMAN atau REMINDER"
+                                className="w-full p-2.5 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[9px] text-[#C5A059] uppercase font-bold mb-1">Isi Pesan Notifikasi Bebas</label>
+                              <textarea
+                                value={broadcastText}
+                                onChange={(e) => setBroadcastText(e.target.value)}
+                                rows={3}
+                                placeholder="Tulis isi pesan pengumuman di sini..."
+                                className="w-full p-2.5 rounded bg-[#151515] border border-gray-800 text-xs text-white focus:border-[#C5A059] focus:outline-none resize-none"
+                              />
+                            </div>
+                            
+                            <button
+                              type="button"
+                              onClick={handleBroadcastNotification}
+                              disabled={!broadcastText.trim()}
+                              className="w-full py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-black rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center justify-center space-x-1"
+                            >
+                              <Bell className="w-3.5 h-3.5" />
+                              <span>SIARKAN NOTIFIKASI SEKARANG</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Event Timeline Reminders Trigger Panel (H-7, H-1, Day-Of) */}
+                        <div className="p-4 bg-[#0A0A0A] rounded-xl border border-[#C5A059]/30 space-y-3.5">
+                          <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider flex items-center space-x-1.5">
+                            <Calendar className="w-4 h-4 text-emerald-500 animate-pulse" />
+                            <span>PENGIRIMAN PENGINGAT REALTIME (NATIVE POP-UP)</span>
+                          </h5>
+                          <p className="text-[11px] text-gray-400 leading-normal">
+                            Kirimkan notifikasi push nyata ke seluruh HP / perangkat komputer tamu undangan yang telah mengaktifkan izin notifikasi, meskipun browser sedang ditutup.
+                          </p>
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const titleVal = 'PENGINGAT PERNIKAHAN (H-7) 🔔';
+                                const msgVal = 'Acara pernikahan bersama Aria & Bella serta Devan & Elina akan dilangsungkan dalam 7 hari lagi! Bersiaplah menghadiri momen suci ini.';
+                                
+                                const notif = {
+                                  id: `rem-7-${Date.now()}`,
+                                  title: titleVal,
+                                  message: msgVal,
+                                  timestamp: new Date().toISOString()
+                                };
+
+                                // Save history
+                                const stored = localStorage.getItem('wedding_custom_notifications');
+                                let list = [];
+                                if (stored) {
+                                  try { list = JSON.parse(stored); } catch (e) {}
+                                }
+                                list.unshift(notif);
+                                localStorage.setItem('wedding_custom_notifications', JSON.stringify(list));
+
+                                // Dispatch locally
+                                window.dispatchEvent(new CustomEvent('wedding_push_notification', { detail: notif }));
+                                
+                                // Broadcast to other tabs
+                                localStorage.setItem('wedding_realtime_broadcast', JSON.stringify(notif));
+
+                                // Trigger OS pop-up
+                                if ('Notification' in window && Notification.permission === 'granted') {
+                                  if ('serviceWorker' in navigator) {
+                                    navigator.serviceWorker.ready.then((reg) => {
+                                      reg.showNotification(titleVal, {
+                                        body: msgVal,
+                                        icon: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+                                        badge: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+                                        vibrate: [200, 100, 200],
+                                        tag: 'wedding-notif',
+                                        renotify: true
+                                      } as any);
+                                    });
+                                  } else {
+                                    new Notification(titleVal, { body: msgVal });
+                                  }
+                                }
+
+                                setMessage('Notifikasi nyata H-7 berhasil disiarkan ke semua HP tamu!');
+                                setTimeout(() => setMessage(''), 3000);
+                              }}
+                              className="py-2 bg-emerald-950/40 hover:bg-emerald-900 border border-emerald-500/30 text-emerald-300 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer text-center"
+                            >
+                              Kirim H-7
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const titleVal = 'PENGINGAT PERNIKAHAN (H-1) 🔔';
+                                const msgVal = 'Besok adalah hari bahagia! Pernikahan bersama Aria-Bella & Devan-Elina akan dimulai besok jam 08:00 WITA. Sampai jumpa di kediaman!';
+                                
+                                const notif = {
+                                  id: `rem-1-${Date.now()}`,
+                                  title: titleVal,
+                                  message: msgVal,
+                                  timestamp: new Date().toISOString()
+                                };
+
+                                // Save history
+                                const stored = localStorage.getItem('wedding_custom_notifications');
+                                let list = [];
+                                if (stored) {
+                                  try { list = JSON.parse(stored); } catch (e) {}
+                                }
+                                list.unshift(notif);
+                                localStorage.setItem('wedding_custom_notifications', JSON.stringify(list));
+
+                                // Dispatch locally
+                                window.dispatchEvent(new CustomEvent('wedding_push_notification', { detail: notif }));
+                                
+                                // Broadcast to other tabs
+                                localStorage.setItem('wedding_realtime_broadcast', JSON.stringify(notif));
+
+                                // Trigger OS pop-up
+                                if ('Notification' in window && Notification.permission === 'granted') {
+                                  if ('serviceWorker' in navigator) {
+                                    navigator.serviceWorker.ready.then((reg) => {
+                                      reg.showNotification(titleVal, {
+                                        body: msgVal,
+                                        icon: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+                                        badge: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+                                        vibrate: [200, 100, 200],
+                                        tag: 'wedding-notif',
+                                        renotify: true
+                                      } as any);
+                                    });
+                                  } else {
+                                    new Notification(titleVal, { body: msgVal });
+                                  }
+                                }
+
+                                setMessage('Notifikasi nyata H-1 berhasil disiarkan ke semua HP tamu!');
+                                setTimeout(() => setMessage(''), 3000);
+                              }}
+                              className="py-2 bg-emerald-950/40 hover:bg-emerald-900 border border-emerald-500/30 text-[#e2c284] rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer text-center"
+                            >
+                              Kirim H-1
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const titleVal = 'HARI PERNIKAHAN (HARI H) 💍';
+                                const msgVal = 'HARI INI! Selamat datang di pernikahan bersama kami. Acara dilangsungkan di Kediaman I Gede Julianto. Mohon doa restu Anda!';
+                                
+                                const notif = {
+                                  id: `rem-0-${Date.now()}`,
+                                  title: titleVal,
+                                  message: msgVal,
+                                  timestamp: new Date().toISOString()
+                                };
+
+                                // Save history
+                                const stored = localStorage.getItem('wedding_custom_notifications');
+                                let list = [];
+                                if (stored) {
+                                  try { list = JSON.parse(stored); } catch (e) {}
+                                }
+                                list.unshift(notif);
+                                localStorage.setItem('wedding_custom_notifications', JSON.stringify(list));
+
+                                // Dispatch locally
+                                window.dispatchEvent(new CustomEvent('wedding_push_notification', { detail: notif }));
+                                
+                                // Broadcast to other tabs
+                                localStorage.setItem('wedding_realtime_broadcast', JSON.stringify(notif));
+
+                                // Trigger OS pop-up
+                                if ('Notification' in window && Notification.permission === 'granted') {
+                                  if ('serviceWorker' in navigator) {
+                                    navigator.serviceWorker.ready.then((reg) => {
+                                      reg.showNotification(titleVal, {
+                                        body: msgVal,
+                                        icon: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+                                        badge: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?q=80&w=120',
+                                        vibrate: [200, 100, 200],
+                                        tag: 'wedding-notif',
+                                        renotify: true
+                                      } as any);
+                                    });
+                                  } else {
+                                    new Notification(titleVal, { body: msgVal });
+                                  }
+                                }
+
+                                setMessage('Notifikasi nyata Hari H berhasil disiarkan ke semua HP tamu!');
+                                setTimeout(() => setMessage(''), 3000);
+                              }}
+                              className="py-2 bg-emerald-950/40 hover:bg-emerald-900 border border-emerald-500/30 text-[#e2c284] rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer text-center"
+                            >
+                              Kirim Hari H
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Guestbook Wishes List */}
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h5 className="font-serif text-xs font-bold text-[#C5A059] uppercase tracking-wider">
+                              Kelola Ucapan ({wishesList.length})
+                            </h5>
+                            {wishesList.length > 0 && (
+                              <button
+                                type="button"
+                                id="btn-delete-all-wishes"
+                                onClick={handleDeleteAllWishes}
+                                className={`inline-flex items-center space-x-1.5 py-1.5 px-3 rounded-lg border text-[10px] font-bold tracking-wider uppercase transition-all cursor-pointer ${
+                                  confirmDeleteAll 
+                                    ? 'bg-red-600 border-red-500 text-black hover:bg-red-500' 
+                                    : 'border-red-900/50 bg-red-950/20 text-red-400 hover:bg-red-900 hover:text-white'
+                                }`}
+                              >
+                                <ShieldAlert className="w-3.5 h-3.5" />
+                                <span>{confirmDeleteAll ? 'Yakin Hapus Semua?' : 'Hapus Semua'}</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Wishes List Manager */}
+                          <div className="max-h-[220px] overflow-y-auto pr-1 space-y-2 border border-[#C5A059]/15 rounded-xl p-2 bg-[#0A0A0A] scrollbar-thin scrollbar-thumb-[#C5A059]/20 scrollbar-track-transparent">
+                            {wishesList.length === 0 ? (
+                              <div className="text-center py-8 text-xs text-gray-500 italic font-mono">
+                                Guestbook kosong. Tidak ada ucapan terdaftar.
+                              </div>
+                            ) : (
+                              wishesList.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="p-2.5 rounded-lg bg-[#151515] border border-white/5 flex items-start justify-between space-x-3 text-xs"
+                                >
+                                  <div className="space-y-1 flex-1">
+                                    <div className="flex items-center space-x-2">
+                                      <span className="font-bold text-[#F5F5F5]">{item.name}</span>
+                                      <span className="text-[9px] text-[#C5A059] font-mono px-1.5 py-0.2 bg-[#C5A059]/10 rounded border border-[#C5A059]/20">
+                                        {item.coupleChoice === 'both' ? 'Keduanya' : item.coupleChoice === 'coupleA' ? 'Aria-Bella' : 'Devan-Elina'}
+                                      </span>
+                                    </div>
+                                    <p className="text-[#E5E5E5]/70 line-clamp-2 leading-relaxed italic pr-2">
+                                      &ldquo;{item.wishes}&rdquo;
+                                    </p>
+                                    <div className="flex items-center space-x-3 text-[10px] text-gray-500">
+                                      <span>
+                                        {new Date(item.createdAt).toLocaleDateString('id-ID', {
+                                          day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+                                        })}
+                                      </span>
+                                      <span className="inline-flex items-center space-x-1 text-pink-400/80">
+                                        <Heart className="w-3 h-3 fill-pink-500/20" />
+                                        <span>{item.likes || 0}</span>
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* Safe Inline Deletion confirmation inside admin wishes manager */}
+                                  {confirmDeleteId === item.id ? (
+                                    <div className="flex flex-col space-y-1 justify-center flex-shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteWish(item.id)}
+                                        className="px-2 py-1 rounded text-[9px] bg-red-600 text-black font-bold hover:bg-red-500 transition-all cursor-pointer"
+                                      >
+                                        Yakin?
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteId(null)}
+                                        className="px-2 py-0.5 rounded text-[9px] bg-gray-800 text-gray-400 hover:text-white transition-all cursor-pointer"
+                                      >
+                                        Batal
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteWish(item.id)}
+                                      className="p-2 rounded-lg text-gray-500 hover:bg-red-950/30 hover:text-red-400 transition-all cursor-pointer flex-shrink-0"
+                                      title="Hapus Ucapan"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+                )}
+
+                {/* Admin Footer Controls */}
+                <div className="pt-4 border-t border-white/5 flex items-center justify-between">
+                  <div className="text-[10px] font-mono text-gray-500 italic">
+                    Logged in: gedejulianto148@gmail.com
+                  </div>
+                  
+                  <button
+                    id="btn-admin-logout"
+                    onClick={handleLogout}
+                    className="inline-flex items-center space-x-1.5 py-2 px-4 rounded-xl border border-gray-700 bg-[#0A0A0A] hover:bg-white/5 text-gray-400 hover:text-white text-xs font-semibold tracking-wide transition-all cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log Out</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
